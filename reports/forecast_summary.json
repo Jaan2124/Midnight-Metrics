@@ -1,0 +1,12 @@
+{
+    "selected_model": "Ridge Regression",
+    "historical_days": 56,
+    "training_days": 42,
+    "validation_days": 14,
+    "forecast_days": 28,
+    "forecast_total_orders": 13851,
+    "estimated_total_contribution": -355722.9633435435,
+    "variable_cm_per_order": 48.70962650035784,
+    "daily_fixed_cost": 36800,
+    "daily_break_even_orders": 756
+}
