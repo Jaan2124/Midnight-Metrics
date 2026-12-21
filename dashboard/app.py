@@ -1,6 +1,7 @@
 
 from pathlib import Path
 import json
+import sys
 import pandas as pd
 import streamlit as st
 import plotly.express as px
@@ -132,6 +133,8 @@ except FileNotFoundError as e:
 
 
 def money(value):
+    if pd.isna(value):
+        return "N/A"
     sign = "-" if value < 0 else ""
     return f"{sign}₹{abs(value):,.2f}"
 
@@ -153,7 +156,7 @@ def chart(fig):
 
     st.plotly_chart(
         fig,
-        use_container_width=True
+        width="stretch"
     )
 
 
@@ -172,7 +175,10 @@ page = st.sidebar.radio(
         "City Intelligence",
         "Demand & Operations",
         "Experiment Analysis",
-        "Business Decisions"
+        "Business Decisions",
+        "Customer Intelligence",
+        "Demand Forecasting",
+        "Ask Your Data AI"
     ]
 )
 
@@ -199,8 +205,10 @@ date_range = st.sidebar.date_input(
 )
 
 if len(date_range) != 2:
-    st.info("Select both start and end dates.")
-    st.stop()
+    if page in ["Executive Overview", "Unit Economics", "City Intelligence", "Demand & Operations"]:
+        st.info("Select both start and end dates.")
+        st.stop()
+    date_range = (launch["date"].min().date(), launch["date"].max().date())
 
 start = pd.Timestamp(date_range[0])
 end = pd.Timestamp(date_range[1])
@@ -261,12 +269,12 @@ night_share = (
 
 night_cm_order = (
     night_cm / len(night)
-    if len(night) else 0
+    if len(night) else float("nan")
 )
 
 day_cm_order = (
     day_cm / len(day)
-    if len(day) else 0
+    if len(day) else float("nan")
 )
 
 
@@ -376,7 +384,7 @@ if page == "Executive Overview":
             "Night operations are loss-making "
             "within the selected scope."
         )
-    else:
+    elif night_cm > 0:
         st.success(
             "Night operations are profitable "
             "within the selected scope."
@@ -607,7 +615,7 @@ elif page == "City Intelligence":
 
     st.dataframe(
         city_summary.round(2),
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -850,7 +858,7 @@ elif page == "Experiment Analysis":
 
     st.dataframe(
         tests,
-        use_container_width=True,
+        width="stretch",
         hide_index=True
     )
 
@@ -935,6 +943,145 @@ elif page == "Business Decisions":
         "experiment_statistical_tests.csv",
         "text/csv"
     )
+
+
+
+# --------------------------------------------------
+# BONUS 1: CUSTOMER INTELLIGENCE
+# --------------------------------------------------
+
+elif page == "Customer Intelligence":
+    st.title("Customer Intelligence")
+    st.info("Full post-launch assigned population (28 Sep–22 Nov 2026). Sidebar filters do not apply.")
+    try:
+        segments = pd.read_csv(REPORTS / "customer_segments.csv")
+        daytime = pd.read_csv(REPORTS / "daytime_experiment_summary.csv")
+        daytime_tests = pd.read_csv(REPORTS / "daytime_statistical_tests.csv")
+        city_day = pd.read_csv(REPORTS / "daytime_city_summary.csv")
+    except FileNotFoundError:
+        st.error("Run python src/daytime_analysis.py to generate the required reports.")
+        st.stop()
+
+    counts = segments.set_index("segment")["customer_count"]
+    dual = counts.get("Day and Night", 0)
+    night_customers = dual + counts.get("Night Only", 0)
+    a, b, c, d = st.columns(4)
+    a.metric("Assigned Customers", f"{counts.sum():,}")
+    b.metric("Day & Night Customers", f"{dual:,}")
+    c.metric("Night Customers Also Active by Day", f"{dual/night_customers:.2%}" if night_customers else "N/A")
+    d.metric("Day Contribution", money_lakh(segments["day_cm"].sum()))
+    left, right = st.columns(2)
+    with left:
+        chart(px.pie(segments, names="segment", values="customer_count", hole=.55, title="Customer Segments"))
+    with right:
+        chart(px.bar(segments, x="segment", y=["day_cm", "night_cm"], barmode="group", title="Contribution by Customer Segment", labels={"value":"Contribution (₹)", "variable":"Period"}))
+    st.dataframe(segments.round(2), hide_index=True, width="stretch")
+    st.subheader("Daytime Experiment Spillover")
+    left, right = st.columns(2)
+    with left:
+        chart(px.bar(daytime, x="experiment_group", y="day_orders_per_customer", color="experiment_group", color_discrete_map=COLORS, title="Day Orders per Assigned Customer"))
+    with right:
+        chart(px.bar(daytime, x="experiment_group", y="day_cm_per_customer", color="experiment_group", color_discrete_map=COLORS, title="Day CM per Assigned Customer (₹)"))
+    st.dataframe(daytime_tests, hide_index=True, width="stretch")
+    st.caption("Exploratory tests; non-significance does not establish absence of an effect. Post-launch segments are descriptive, not causal targeting groups.")
+    st.subheader("Daytime City Performance")
+    chart(px.bar(city_day, x="city", y="total_cm", title="Daytime Contribution by City", labels={"total_cm":"Contribution (₹)"}))
+    st.dataframe(city_day.round(2), hide_index=True, width="stretch")
+    st.download_button("Download Customer Segments", segments.to_csv(index=False), "customer_segments.csv", "text/csv")
+
+# --------------------------------------------------
+# BONUS 2: DEMAND FORECASTING
+# --------------------------------------------------
+
+elif page == "Demand Forecasting":
+    st.title("Night Demand Forecasting")
+    st.info("Network-wide forecast after the dataset cutoff (22 Nov 2026). Sidebar filters do not apply. Forecast values are estimates, not observed demand.")
+    try:
+        historical = pd.read_csv(REPORTS / "historical_night_demand.csv", parse_dates=["date"])
+        future = pd.read_csv(REPORTS / "night_demand_forecast.csv", parse_dates=["date"])
+        weekly = pd.read_csv(REPORTS / "weekly_demand_forecast.csv")
+        evaluation = pd.read_csv(REPORTS / "forecast_model_evaluation.csv")
+        forecast = json.loads((REPORTS / "forecast_summary.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        st.error("Run python src/demand_forecasting.py to generate the required reports.")
+        st.stop()
+    a, b, c, d = st.columns(4)
+    a.metric("Selected Model", forecast["selected_model"])
+    b.metric("28-day Forecast Orders", f'{forecast["forecast_total_orders"]:,}')
+    c.metric("Estimated Contribution", money_lakh(forecast["estimated_total_contribution"]))
+    d.metric("Daily Night Break-even", f'{forecast["daily_break_even_orders"]:,}')
+    fig = go.Figure()
+    fig.add_scatter(x=historical["date"], y=historical["orders"], name="Historical", line=dict(color="#38BDF8"))
+    fig.add_scatter(x=future["date"], y=future["forecast_orders"], name="Forecast", line=dict(color="#A78BFA", dash="dash"))
+    fig.add_hline(y=forecast["daily_break_even_orders"], line_dash="dot", annotation_text="Break-even target")
+    fig.update_layout(title="Historical and Forecast Night Demand", yaxis_title="Orders per night")
+    chart(fig)
+    left, right = st.columns(2)
+    with left:
+        chart(px.bar(weekly, x="forecast_week", y="forecast_orders", title="Weekly Forecast Orders"))
+    with right:
+        chart(px.bar(weekly, x="forecast_week", y="estimated_contribution", title="Estimated Weekly Contribution (₹)"))
+    st.dataframe(weekly, hide_index=True, width="stretch")
+    st.subheader("Model Validation")
+    st.dataframe(evaluation, hide_index=True, width="stretch")
+    st.caption("42 training days, 14 recursive validation days; selected by lowest validation MAE. No calibrated prediction intervals or independent test period.")
+    st.subheader("Break-even Scenario")
+    fixed_cost = st.number_input("Daily night fixed cost (₹)", min_value=0.0, value=float(forecast["daily_fixed_cost"]))
+    variable_cm = st.number_input("Variable CM per night order (₹)", min_value=0.01, value=float(forecast["variable_cm_per_order"]))
+    import math
+    target = math.ceil(fixed_cost / variable_cm)
+    projected = forecast["forecast_total_orders"] * variable_cm - forecast["forecast_days"] * fixed_cost
+    a, b = st.columns(2)
+    a.metric("Scenario Break-even Orders / Night", f"{target:,}")
+    b.metric("Scenario 28-day Contribution", money_lakh(projected))
+    st.caption("Sensitivity scenario only; demand is held constant and costs are assumed unchanged within each scenario.")
+    st.download_button("Download Daily Forecast", future.to_csv(index=False), "night_demand_forecast.csv", "text/csv")
+
+# --------------------------------------------------
+# BONUS 3: ASK YOUR DATA AI
+# --------------------------------------------------
+
+elif page == "Ask Your Data AI":
+    st.title("Ask Your Data AI")
+    st.info("Answers use project reports, not live raw-data queries. Sidebar filters do not apply. Verify financial and statistical interpretations against the cited reports.")
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    try:
+        from src.ai_chatbot import ask_data
+    except ImportError:
+        st.error("Chatbot dependencies are missing. Install requirements.txt and check src/ai_chatbot.py.")
+        st.stop()
+    st.caption("Groq-powered report retrieval. Questions and selected report excerpts are sent to Groq for generative answers. Do not enter private information or credentials.")
+    if "mm_chat_history" not in st.session_state:
+        st.session_state.mm_chat_history = []
+    if st.button("Clear conversation"):
+        st.session_state.mm_chat_history = []
+        st.rerun()
+    for message in st.session_state.mm_chat_history:
+        with st.chat_message(message["role"]):
+            st.markdown(message["content"])
+    examples = ["How many delivered orders are in the dataset?", "Which city has the worst night CM per order?", "Did free delivery improve profitability?", "How many night orders per day are needed to break even?"]
+    example = st.selectbox("Example questions", ["Choose a question"] + examples)
+    clicked = st.button("Ask selected question", disabled=example == "Choose a question")
+    typed = st.chat_input("Ask a standalone business question", max_chars=2000)
+    question = typed or (example if clicked else None)
+    if question:
+        st.session_state.mm_chat_history.append({"role":"user", "content":question})
+        with st.chat_message("user"):
+            st.markdown(question)
+        with st.chat_message("assistant"):
+            with st.spinner("Retrieving analytical evidence..."):
+                try:
+                    answer = ask_data(question)
+                except Exception as exc:
+                    status = getattr(exc, "status_code", None)
+                    if status in (413, 429):
+                        answer = "Groq token or rate limit reached. Wait before retrying."
+                    else:
+                        answer = "Unable to answer. Check the local API configuration, reports and connectivity."
+                st.markdown(answer)
+        st.session_state.mm_chat_history.append({"role":"assistant", "content":answer})
+    st.caption("Conversation history is displayed locally; each question is answered independently. AI outputs may contain errors.")
 
 
 st.divider()
