@@ -1,0 +1,23 @@
+{
+    "total_assigned_users": 42000,
+    "control_users": 20902,
+    "free_delivery_users": 21098,
+    "assignment_ratio_assumed": "50:50",
+    "srm_chi_square": 0.9146666666666666,
+    "srm_p_value": 0.33887923920748797,
+    "srm_detected_at_5pct": false,
+    "night_demand_lift_pct": 14.85499781894516,
+    "night_demand_p_value": 1.6609750493178342e-10,
+    "night_demand_ci_lower": 0.06696001601422703,
+    "night_demand_ci_upper": 0.12619333329363416,
+    "incremental_night_orders": 2037.574681848628,
+    "allocated_night_cm_difference_per_user": -19.171055488315137,
+    "variable_night_cm_difference_per_user": -12.47738668190679,
+    "estimated_incremental_variable_night_cm": -263247.9042148694,
+    "estimated_incremental_total_cm": -157497.20007180117,
+    "total_cm_difference_ci_lower": -13.77210549527846,
+    "total_cm_difference_ci_upper": -1.1579542328285806,
+    "network_night_cm": -631513.4295999999,
+    "unallocated_fixed_cost": 0.0,
+    "recommendation": "Do not expand blanket free delivery. Test targeted promotions or minimum basket-value thresholds."
+}
