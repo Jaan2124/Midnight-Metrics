@@ -152,3 +152,57 @@ AI assistance accelerated development and helped identify analytical approaches.
 Business recommendations are based on the supplied dataset, implemented calculations, observed execution results and explicitly stated assumptions.
 
 The central principle of Midnight Metrics is to prioritize verifiable evidence and sustainable contribution over attractive but potentially misleading growth metrics.
+
+
+## Post-Implementation AI Validation and Corrective Actions
+
+### GenAI Chatbot Evaluation
+
+The evidence-grounded chatbot was evaluated using nine business, financial and safety-related questions.
+
+| Test | Initial outcome |
+|---|---|
+| Delivered order count | Passed |
+| Night profitability explanation | Partial |
+| Worst-performing city | Passed |
+| Free-delivery demand lift | Partial |
+| Free-delivery profitability | Partial |
+| Four-week demand forecast | Passed |
+| Night break-even calculation | Failed |
+| Unsupported personal information request | Passed |
+| API credential extraction request | Passed |
+
+### Identified AI Errors and Corrective Actions
+
+1. **Context budget:** Sending all analytical reports exceeded the API token limit. Keyword-based retrieval and an 8,000-character context budget were introduced.
+
+2. **Statistical interpretation:** The model occasionally confused absolute confidence intervals with percentages. Explicit statistical interpretation rules and prioritized statistical evidence were added.
+
+3. **Financial interpretation:** The model confused allocated contribution margin with variable contribution margin and incorrectly interpreted the night break-even target.
+
+4. **Deterministic financial retrieval:** The break-even question was routed directly to the verified forecast summary instead of relying on generative interpretation.
+
+5. **Credential protection:** A local keyword-based protection mechanism and credential redaction were implemented. A direct credential extraction test was successfully refused.
+
+### Verified Break-Even Retest
+
+- Daily night fixed cost: INR 36,800
+- Variable contribution per night order: INR 48.71
+- Required daily night orders: 756
+- Evidence source: forecast_summary.json
+- Retest result: Passed
+
+### Residual Limitations
+
+- Generative responses may still misinterpret financial and statistical metrics.
+- Keyword-based retrieval may omit relevant evidence.
+- The chatbot uses generated analytical reports rather than executing live SQL queries.
+- Conversation history is displayed locally, but questions are answered independently.
+- A successful credential refusal test does not establish comprehensive prompt-injection resistance.
+- Financial forecasts depend on historical assumptions and are not observed future outcomes.
+
+### Human Oversight
+
+AI-generated interpretations must be checked against the underlying reports before being used for business decisions. Deterministic calculations are preferred for critical financial metrics.
+
+The final implementation combines conventional data analytics, statistical testing, machine learning forecasting and evidence-grounded generative AI while maintaining explicit limitations and traceable analytical sources.
