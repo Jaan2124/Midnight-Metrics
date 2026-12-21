@@ -1,0 +1,12 @@
+{
+    "delivered_orders": 316981,
+    "night_enabled_stores": 16,
+    "operating_nights": 56,
+    "total_store_nights": 896,
+    "zero_order_store_nights": 0,
+    "total_fixed_cost": 2060800.0,
+    "allocated_fixed_cost": 2060800.0,
+    "unallocated_fixed_cost": 0.0,
+    "orders_outside_study_period": 0,
+    "night_orders_at_disabled_stores": 0
+}
