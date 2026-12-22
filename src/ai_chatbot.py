@@ -182,7 +182,7 @@ def relevance_score(question, keywords):
 
 # 4. Retrieve relevant evidence
 
-def retrieve_context(question):
+def retrieve_context(question, max_chars=MAX_CONTEXT_CHARS):
 
     question = question.lower()
 
@@ -274,7 +274,7 @@ def retrieve_context(question):
 
         if (
             context_size + len(section) + 2
-            > MAX_CONTEXT_CHARS
+            > max_chars
         ):
             continue
 
@@ -391,19 +391,19 @@ Rules:
 37. Daily break-even in forecast_summary.json is night-only; use variable CM before fixed costs.
 38. Label incremental total CM as excluding shared night fixed costs.
 
-Response format:
+39. Current dashboard aggregates are authoritative for questions about the selected scope. Never substitute full-network report values for filtered metrics. State the cities and dates when relevant. For experiment, customer and forecast pages, sidebar filters do not apply. Scenario inputs are hypothetical, not actual results. Cite current dashboard aggregates when used. Null means unavailable, not zero. If a requested filtered statistic is absent, say it is unavailable. Do not infer city-level causal effects from aggregate reports.
 
-### Answer
-Direct answer.
-
-### Key Evidence
-Relevant metrics.
-
-### Business Implication
-Interpretation when appropriate.
-
-### Sources
-Exact supporting filenames.
+40. Variable CM already deducts rider and packaging costs. Only night-store fixed costs are deducted afterward. Never double-count packaging.
+41. Do not use report values to answer a selected-scope question when the selected aggregate is missing. Forecast and scenario values are distinct.
+Response style (mandatory):
+- Default to a direct answer in 1–2 sentences, usually 20–45 words excluding sources.
+- For a simple number or ranking, give only the requested result with units and relevant scope. Do not list every alternative unless asked.
+- For why/how questions, use at most 3 short bullets or a brief paragraph, normally under 90 words.
+- For recommendations, give up to 4 concise actions. Expand only when explicitly requested.
+- Do not use mandatory Answer, Key Evidence, Business Implication or Sources headings.
+- End factual answers with one compact Source: line naming only evidence actually used. Cite Current dashboard aggregates for filtered results, not an unfiltered CSV.
+- Keep essential assumptions, uncertainty and units even when brief.
+- Greetings may be answered naturally without sources.
 """
 
 
@@ -488,7 +488,7 @@ def redact_error(value):
 
 # 9. Generate answers
 
-def ask_data(question):
+def ask_data(question, dashboard_context=None):
 
     question = question.strip()
 
@@ -506,7 +506,8 @@ def ask_data(question):
     normalized = question.lower()
 
     if (
-        any(term in normalized for term in [
+        not dashboard_context
+        and any(term in normalized for term in [
             "break-even", "break even", "breakeven"
         ])
         and "night" in normalized
@@ -525,21 +526,46 @@ def ask_data(question):
         variable = data["variable_cm_per_order"]
 
         return (
-            "### Answer\n"
-            f"**{target:,} night orders per day** "
-            "are required to break even.\n\n"
-            "### Key Evidence\n"
-            f"- Daily night fixed cost: INR {fixed:,.2f}\n"
-            f"- Variable CM per order: INR {variable:,.2f}\n"
-            f"- Break-even target: {target:,} orders\n\n"
-            "### Business Implication\n"
-            "This assumes unchanged fixed costs and "
-            "variable contribution per night order.\n\n"
-            "### Sources\n"
-            "- forecast_summary.json"
+            f"**{target:,} night orders per day** are needed to break even, "
+            f"assuming daily fixed costs of ₹{fixed:,.0f} and variable CM of "
+            f"₹{variable:,.2f} per order remain unchanged.\n\n"
+            "Source: `forecast_summary.json`"
         )
 
-    context, sources = retrieve_context(question)
+    # Exact answers for common filtered questions; never substitute static city rankings.
+    ctx = dashboard_context or {}
+    scoped = ctx.get("scope") == "Selected cities and dates"
+    scope_note = f"{', '.join(ctx.get('cities', []))}; {ctx.get('start', '')} to {ctx.get('end', '')}"
+    source = "\n\nSource: Current dashboard aggregates."
+    if scoped and not re.search(r"\b(why|how|compare|explain|recommend|all-time|dataset)\b", normalized.replace("how many", "")):
+        if re.search(r"\b(worst|lowest|least|best|highest)\b", normalized) and "city" in normalized and "night" in normalized and ("margin" in normalized or "cm" in normalized or "profit" in normalized):
+            rows = [r for r in ctx.get("city_profitability", []) if r.get("period") == "Night" and r.get("city") in ctx.get("cities", []) and pd.notna(r.get("cm_per_order"))]
+            if not rows: return "No city has a defined night contribution per order in the selected scope." + source
+            best = bool(re.search(r"\b(best|highest)\b", normalized))
+            row = (max if best else min)(rows, key=lambda r:r["cm_per_order"])
+            v = row["cm_per_order"]
+            return f"**{row['city']}** has the {'highest' if best else 'lowest'} night CM per order: **{'−' if v<0 else ''}₹{abs(v):,.2f}**. ({scope_note})" + source
+        if "night orders" in normalized and re.search(r"\b(how many|number of|count of)\b", normalized) and not re.search(r"\b(break|forecast|needed|need|target|per day|daily|per night|incremental|repeat)\b", normalized):
+            return f"**{ctx['night_orders']:,} night orders** were delivered in the selected scope ({scope_note})." + source
+    if ctx.get("page") == "Demand Forecasting" and "night" in normalized and "orders" in normalized and re.search(r"break[ -]?even", normalized) and re.search(r"daily|per day|per night", normalized) and not re.search(r"scenario|strategy|slider|adjusted", normalized):
+        f = ctx.get("forecast_summary", {})
+        if f:
+            return f"**{f['daily_break_even_orders']:,} night orders/day** network-wide, assuming ₹{f['daily_fixed_cost']:,.0f} daily fixed costs and ₹{f['variable_cm_per_order']:,.2f} variable CM/order. Sidebar filters do not apply.\n\nSource: forecast_summary.json"
+
+    dashboard_evidence = ""
+    if dashboard_context:
+        # Convert non-finite aggregate values to JSON null.
+        dashboard_evidence = json.dumps(dashboard_context, ensure_ascii=False, default=str)
+        dashboard_evidence = re.sub(r"(?<![\w\"])(?:NaN|Infinity|-Infinity)(?![\w\"])", "null", dashboard_evidence)
+    budget = max(0, MAX_CONTEXT_CHARS - len(dashboard_evidence) - 200)
+    try:
+        context, sources = retrieve_context(question, max_chars=budget)
+    except RuntimeError:
+        if not dashboard_evidence:
+            raise
+        context, sources = "", []
+    if dashboard_evidence:
+        context = "SOURCE: Current dashboard aggregates (order_economics.parquet and store_night_economics.parquet for filtered pages; scenario inputs for Strategy Lab)\n" + dashboard_evidence + "\n" + context
 
     client = get_client()
     model = get_model()

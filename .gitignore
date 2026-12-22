@@ -226,3 +226,4 @@ data/processed/
 .venv/
 .env
 .streamlit/secrets.toml
+Midnight_Data.zip

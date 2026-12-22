@@ -1,7 +1,10 @@
 
 from pathlib import Path
 import json
+import math
+import base64
 import sys
+import html
 import pandas as pd
 import streamlit as st
 import plotly.express as px
@@ -23,57 +26,48 @@ DATA = ROOT / "data" / "processed"
 REPORTS = ROOT / "reports"
 
 COLORS = {
-    "Day": "#38BDF8",
+    "Day": "#60DCC5",
     "Night": "#A78BFA",
-    "control": "#38BDF8",
-    "free_delivery": "#F59E0B"
+    "control": "#60DCC5",
+    "free_delivery": "#A78BFA"
 }
 
 st.markdown("""
 <style>
-.stApp {
-    background-color: #0B1120;
-    color: #E2E8F0;
-}
-[data-testid="stSidebar"] {
-    background-color: #111827;
-}
-[data-testid="stMetric"] {
-    background-color: #172033;
-    border: 1px solid #293548;
-    border-radius: 12px;
-    padding: 18px;
-}
-[data-testid="stMetricValue"] {
-    font-size: 22px !important;
-}
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
+.stApp {background:#111318;color:#F1F5F9;font-family:Inter,sans-serif;}
+[data-testid="stHeader"] {background:#111318;}
+[data-testid="stSidebar"] {background:#171922;border-right:1px solid #2C303C;}
+[data-testid="stSidebar"] [role="radiogroup"] {gap:5px;}
+[data-testid="stSidebar"] [role="radiogroup"] label {padding:7px 8px;border-radius:7px;}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {background:#30264D;}
+h1,h2,h3 {font-family:'Plus Jakarta Sans',Inter,sans-serif!important;letter-spacing:-.035em;color:#F1F5F9;}
+[data-testid="stMetric"] {background:#1B1E27;border:1px solid #2C303C;border-radius:12px;padding:13px;min-height:92px;}
+[data-testid="stMetricValue"] > div {font-family:Geist,Inter,sans-serif!important;font-size:clamp(17px,1.7vw,27px)!important;white-space:normal;overflow-wrap:anywhere;}
+[data-testid="stMetricLabel"] p {font-size:12px!important;white-space:normal!important;color:#AAB5C8;}
+.block-container {padding:2.8rem 1.5rem 1rem;max-width:1600px;}
+[data-testid="stVerticalBlock"] {gap:.75rem;}
+[data-testid="stPlotlyChart"] {background:#1B1E27;border:1px solid #2C303C;border-radius:12px;padding:5px;}
+.mm-brand {display:flex;align-items:center;gap:10px;margin:8px 0 16px;}
+.mm-brand strong {font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;letter-spacing:-.8px;}
+.mm-brand small {display:block;color:#94A3B8;font-size:9px;letter-spacing:1px;}
+.mm-kicker {font:600 11px Inter,sans-serif;color:#A78BFA;letter-spacing:2px;text-transform:uppercase;}
+.mm-hero {padding:16px 20px;background:linear-gradient(115deg,#24203A,#1B1E27 70%);border:1px solid #38304F;border-radius:12px;margin-bottom:8px;}
+.mm-hero h2 {font-size:25px;margin:4px 0;}
+.mm-hero p {color:#AAB5C8;font-size:13px;margin:0;}
 
-[data-testid="stMetricValue"] > div {
-    font-size: 22px !important;
-    overflow: visible !important;
-    text-overflow: clip !important;
-}
+.st-key-mm_floating_copilot {position:fixed!important;bottom:24px;right:24px;width:64px!important;z-index:999;}
+.st-key-mm_floating_copilot [data-testid="stPopoverButton"] {width:64px;height:64px;border-radius:50%;background:#242037 url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHBhdGggZD0iTTI1IDMgQTIxIDIxIDAgMSAwIDQ1IDMxIEExOCAxOCAwIDAgMSAyNSAzWiIgZmlsbD0iI0E3OEJGQSIvPjxwYXRoIGQ9Ik0yMiAzMFYyMyBNMzAgMzBWMTcgTTM4IDMwVjEwIiBzdHJva2U9IiM2MERDQzUiIHN0cm9rZS13aWR0aD0iNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+") center/42px no-repeat;border:1px solid #A78BFA;box-shadow:0 6px 24px #0008;}
+.st-key-mm_floating_copilot [data-testid="stPopoverButton"] > * {opacity:0;}
+.st-key-mm_floating_copilot [data-testid="stPopoverButton"]:focus-visible {outline:3px solid #60DCC5;}
+[data-testid="stPopoverBody"]:has(.st-key-mm_chat_panel) {width:min(420px,calc(100vw - 32px))!important;min-width:min(380px,calc(100vw - 32px))!important;max-width:calc(100vw - 32px)!important;max-height:78vh;overflow:auto;}
+ .block-container {padding-bottom:6rem;}
+.mm-insight {border-left:3px solid #A78BFA;background:#1B1E27;padding:12px 16px;border-radius:8px;margin:6px 0;color:#E2E8F0;}
+.mm-insight strong {color:#A78BFA;}
+.st-key-mm_chat_panel [data-testid="stChatMessage"] {background:#1B1E27;border-radius:10px;padding:9px;}
+.st-key-mm_chat_panel [data-testid="stChatMessage"] p {font-size:13px;line-height:1.5;}
+.st-key-mm_chat_panel [data-testid="stCaptionContainer"] {font-size:11px;}
 
-[data-testid="stMetricLabel"] p {
-    font-size: 12px !important;
-    white-space: normal !important;
-}
-
-[data-testid="stMetric"] {
-    padding: 12px !important;
-}
-
-.block-container {
-    padding-left: 1.5rem !important;
-    padding-right: 1.5rem !important;
-    max-width: 100% !important;
-}
-h1, h2, h3 {
-    color: #F1F5F9;
-}
-.block-container {
-    padding-top: 2rem;
-}
 </style>
 """, unsafe_allow_html=True)
 
@@ -144,16 +138,50 @@ def money_lakh(value):
     return f"{sign}₹{abs(value)/100000:,.2f}L"
 
 
+def money_compact(value):
+    if pd.isna(value): return "N/A"
+    sign = "−" if value < 0 else ""
+    if abs(value) >= 1e7: return f"{sign}₹{abs(value)/1e7:.2f} Cr"
+    return money_lakh(value)
+
+
+LABELS = {"period":"Period", "city":"City", "hour":"Hour (IST)", "date":"Date", "orders":"Orders", "forecast_week":"Forecast week", "forecast_orders":"Orders", "estimated_contribution":"Contribution (₹)", "night_orders_per_user":"Night orders / assigned user", "night_cm_per_user":"Night CM / assigned user (₹)", "experiment_group":"Experiment group", "absolute_difference":"Treatment − control (metric units)", "metric":"Metric", "on_time_pct":"On-time delivery (%)", "refund_rate_pct":"Refunded GMV (%)", "day_cm":"Day CM (₹)", "night_cm":"Night CM (₹)"}
+
+def insight(title, message):
+    st.markdown(f'<div class="mm-insight"><strong>{html.escape(title)}</strong><br>{html.escape(message)}</div>', unsafe_allow_html=True)
+
+def table(frame, **kwargs):
+    config = {}
+    for c in frame.columns:
+        label = LABELS.get(c, c.replace("_", " ").capitalize())
+        if pd.api.types.is_numeric_dtype(frame[c]) and not pd.api.types.is_bool_dtype(frame[c]):
+            fmt = "%.4g" if "p_value" in c else ("%d" if pd.api.types.is_integer_dtype(frame[c]) else "%.2f")
+            config[c] = st.column_config.NumberColumn(label, format=fmt)
+        else:
+            config[c] = st.column_config.Column(label)
+    st.dataframe(frame, column_config=config, **kwargs)
+
 def chart(fig):
     fig.update_layout(
         template="plotly_dark",
-        paper_bgcolor="#111827",
-        plot_bgcolor="#111827",
-        font_color="#E2E8F0",
-        margin=dict(l=25, r=25, t=55, b=25),
+        paper_bgcolor="#1B1E27",
+        plot_bgcolor="#1B1E27",
+        font=dict(family="Inter, Arial", color="#CBD5E1", size=11),
+        colorway=["#A78BFA", "#60DCC5", "#60A5FA", "#F87191"],
+        height=fig.layout.height or 285,
+        margin=dict(l=35, r=20, t=48, b=35),
         legend_title_text=""
     )
 
+    for axis in ("xaxis", "yaxis"):
+        obj = getattr(fig.layout, axis)
+        if obj.title.text in LABELS:
+            obj.title.text = LABELS[obj.title.text]
+    for trace in fig.data:
+        if trace.name in LABELS:
+            trace.name = LABELS[trace.name]
+    fig.update_xaxes(automargin=True, gridcolor="#2C303C")
+    fig.update_yaxes(automargin=True, gridcolor="#2C303C")
     st.plotly_chart(
         fig,
         width="stretch"
@@ -164,11 +192,12 @@ def chart(fig):
 # SIDEBAR
 # --------------------------------------------------
 
-st.sidebar.title("🌙 Midnight Metrics")
-st.sidebar.caption("Zippto Night Commerce Intelligence")
+st.sidebar.markdown('''<div class="mm-brand"><svg width="40" height="40" viewBox="0 0 48 48"><path d="M25 3 A21 21 0 1 0 45 31 A18 18 0 0 1 25 3Z" fill="#A78BFA"/><path d="M22 30V23 M30 30V17 M38 30V10" stroke="#60DCC5" stroke-width="4" stroke-linecap="round"/></svg><div><strong>Midnight <span style="color:#A78BFA">Metrics</span></strong><small>NIGHT INTELLIGENCE</small></div></div>''', unsafe_allow_html=True)
+st.sidebar.caption("Beyond Demand. Into Profitability.")
 
+NAV = {"Executive Overview":"◈  Executive Overview", "Unit Economics":"◫  Profit DNA", "City Intelligence":"⌖  City Intelligence", "Demand & Operations":"◷  Demand & Operations", "Experiment Analysis":"⚗  Experiment Verdict", "Business Decisions":"▤  Business Decisions", "Customer Intelligence":"◎  Customer Intelligence", "Demand Forecasting":"↗  Demand Forecasting"}
 page = st.sidebar.radio(
-    "Navigation",
+    "Workspace",
     [
         "Executive Overview",
         "Unit Economics",
@@ -177,9 +206,8 @@ page = st.sidebar.radio(
         "Experiment Analysis",
         "Business Decisions",
         "Customer Intelligence",
-        "Demand Forecasting",
-        "Ask Your Data AI"
-    ]
+        "Demand Forecasting"
+    ], format_func=lambda value: NAV[value]
 )
 
 st.sidebar.divider()
@@ -234,7 +262,7 @@ if page in [
     "Unit Economics",
     "City Intelligence",
     "Demand & Operations"
-] and filtered.empty:
+] and filtered.empty and fixed.empty:
     st.warning("No orders match the selected filters.")
     st.stop()
 
@@ -264,7 +292,7 @@ day_cm = day["contribution_margin"].sum()
 
 night_share = (
     len(night) / len(filtered) * 100
-    if len(filtered) else 0
+    if len(filtered) else float("nan")
 )
 
 night_cm_order = (
@@ -342,29 +370,29 @@ def profitability(group_columns):
 
 if page == "Executive Overview":
 
-    st.title("🌙 Midnight Metrics")
-    st.subheader("Are late-night orders making or losing money?")
+    st.markdown('''<div class="mm-hero"><div class="mm-kicker">Executive intelligence / Zippto Night Owl</div><h2>Midnight Metrics</h2><p>Are late-night orders making or losing money?</p></div>''',unsafe_allow_html=True)
 
     st.caption(
         "Executive performance overview | "
         "Delivered orders since launch"
     )
 
+    daily_kpi = filtered.groupby("date").agg(orders=("order_id","size"), net_gmv=("net_gmv","sum")).reindex(pd.date_range(start,end),fill_value=0)
     a, b, c, d = st.columns(4)
 
     a.metric(
         "Delivered Orders",
-        f"{len(filtered):,}"
+        f"{len(filtered):,}", chart_data=daily_kpi.orders.tolist(), chart_type="line"
     )
 
     b.metric(
         "Net GMV",
-        money_lakh(filtered["net_gmv"].sum())
+        money_compact(filtered["net_gmv"].sum()), chart_data=daily_kpi.net_gmv.tolist(), chart_type="line"
     )
 
     c.metric(
         "Night Order Share",
-        f"{night_share:.2f}%"
+        f"{night_share:.2f}%" if pd.notna(night_share) else "N/A"
     )
 
     d.metric(
@@ -390,33 +418,54 @@ if page == "Executive Overview":
             "within the selected scope."
         )
 
+    if len(night):
+        insight("Executive signal", f"Night orders contribute {night_share:.2f}% of selected demand and {money_compact(night_cm)} in contribution. Variable contribution is {money(night.cm_before_fixed.mean())} per night order before store fixed costs.")
     summary = profitability(["period"])
 
-    left, right = st.columns(2)
-
+    left, middle, right = st.columns([1.15, 1, 1])
     with left:
-        fig = px.pie(
-            summary,
-            names="period",
-            values="orders",
-            hole=0.65,
-            title="Day vs Night Order Share",
-            color="period",
-            color_discrete_map=COLORS
-        )
+        hourly = filtered.groupby("hour").size().reindex(range(24), fill_value=0)
+        fig = go.Figure(go.Barpolar(r=hourly.values, theta=list(range(0,360,15)), width=[13]*24,
+            marker_color=["#A78BFA" if h < 4 else "#60DCC5" for h in range(24)],
+            customdata=list(range(24)), hovertemplate="%{customdata}:00 IST · %{r:,} orders<extra></extra>"))
+        fig.update_layout(title="Night Pulse · 24-hour demand", polar=dict(bgcolor="#1B1E27", angularaxis=dict(rotation=90,direction="clockwise",tickmode="array",tickvals=list(range(0,360,45)),ticktext=[f"{h:02d}:00" for h in range(0,24,3)]),radialaxis=dict(showticklabels=False,gridcolor="#383B48")))
         chart(fig)
-
+        st.caption("Violet: midnight–04:00 IST. Mint: daytime.")
+    with middle:
+        fig = px.pie(summary,names="period",values="orders",hole=.72,title="Order mix",color="period",color_discrete_map=COLORS)
+        fig.update_traces(textinfo="percent",textposition="inside")
+        fig.add_annotation(text=f"{night_share:.1f}%<br>Night" if pd.notna(night_share) else "N/A",x=.5,y=.5,showarrow=False,font_size=15)
+        chart(fig)
     with right:
-        fig = px.bar(
-            summary,
-            x="period",
-            y="contribution",
-            color="period",
-            title="Total Contribution Margin",
-            color_discrete_map=COLORS,
-            labels={"contribution": "Contribution (₹)"}
-        )
+        fig = px.bar(summary,x="period",y="cm_per_order",color="period",color_discrete_map=COLORS,title="Contribution per order",labels={"cm_per_order":"INR / order"})
+        fig.add_hline(y=0,line_dash="dot")
+        for trace in fig.data:
+            trace.marker.color = ["#F87191" if v < 0 else "#60DCC5" for v in trace.y]
+            trace.texttemplate = "%{y:.2f}"
+            trace.textposition = "outside"
+        fig.update_layout(showlegend=False)
         chart(fig)
+    left,right=st.columns([1,1])
+    with left:
+        city=profitability(["city","period"])
+        city=city[city.period.eq("Night")].sort_values("cm_per_order")
+        fig=px.bar(city,x="cm_per_order",y="city",orientation="h",title="Night city profitability",labels={"cm_per_order":"INR / order","city":""})
+        fig.update_traces(marker_color=["#F87191" if v<0 else "#60DCC5" for v in city.cm_per_order])
+        chart(fig)
+    with right:
+        days=(end-start).days+1
+        variable=night["cm_before_fixed"].mean()
+        daily_fixed=fixed["fixed_cost"].sum()/days
+        actual=len(night)/days
+        if pd.notna(variable) and variable>0:
+            target=math.ceil(daily_fixed/variable)
+            fig=go.Figure(go.Indicator(mode="number+gauge",value=actual,number={"valueformat":".0f"},gauge={"shape":"bullet","axis":{"range":[0,max(target,actual,1)*1.2]},"bar":{"color":"#A78BFA"},"threshold":{"value":target,"line":{"color":"#60DCC5","width":3}}},title={"text":"Night orders / day"}))
+            fig.update_layout(title="Break-even distance",height=285)
+            chart(fig)
+            st.caption(f"Target: {target:,} orders/night at selected historical cost assumptions.")
+        else:
+            st.info("Break-even unavailable: no positive variable contribution baseline.")
+    st.download_button("Export selected profitability",summary.to_csv(index=False),"profitability_filtered.csv","text/csv")
 
     daily = profitability(["date", "period"])
 
@@ -440,7 +489,7 @@ if page == "Executive Overview":
 
 elif page == "Unit Economics":
 
-    st.title("Unit Economics")
+    st.title("Profit DNA")
     st.caption("Revenue, cost structure and profitability")
 
     summary = profitability(["period"])
@@ -518,6 +567,7 @@ elif page == "Unit Economics":
 
     chart(fig)
 
+    insight("Cost structure", f"{selected_period} revenue: {money_compact(revenue)}. Rider: {money_compact(rider)}; packaging: {money_compact(packaging)}; store fixed cost: {money_compact(store_cost)}.")
     st.subheader("Fixed Cost Reconciliation")
 
     a, b, c = st.columns(3)
@@ -537,7 +587,7 @@ elif page == "Unit Economics":
         int(fixed["zero_order_night"].sum())
     )
 
-    st.dataframe(
+    table(
         summary.round(2),
         width="stretch",
         hide_index=True
@@ -565,6 +615,10 @@ elif page == "City Intelligence":
         city_summary["period"].eq("Night")
     ].sort_values("cm_per_order")
 
+    if not night_city.empty:
+        cards = st.columns(min(4,len(night_city)))
+        for i, (_, row) in enumerate(night_city.iterrows()):
+            cards[i % len(cards)].metric(row.city + " · Night CM/order", money(row.cm_per_order))
     if night_city.empty:
         st.info("No night orders or night costs in scope.")
     else:
@@ -591,12 +645,12 @@ elif page == "City Intelligence":
             night_city,
             x="city",
             y="cm_per_order",
-            color="cm_per_order",
-            color_continuous_scale="RdYlGn",
+
             title="Night Profitability by City",
             labels={"cm_per_order": "CM per order (₹)"}
         )
 
+        fig.update_traces(marker_color=["#F87191" if v < 0 else "#60DCC5" for v in night_city.cm_per_order])
         fig.add_hline(y=0, line_dash="dash")
         chart(fig)
 
@@ -613,7 +667,7 @@ elif page == "City Intelligence":
 
     chart(fig)
 
-    st.dataframe(
+    table(
         city_summary.round(2),
         width="stretch",
         hide_index=True
@@ -633,6 +687,9 @@ elif page == "City Intelligence":
 
 elif page == "Demand & Operations":
 
+    if filtered.empty:
+        st.info("No delivered orders in this scope; operational rates are undefined.")
+        st.stop()
     st.title("Demand & Operations")
 
     a, b, c = st.columns(3)
@@ -750,7 +807,7 @@ elif page == "Demand & Operations":
 
 elif page == "Experiment Analysis":
 
-    st.title("A/B Experiment Analysis")
+    st.title("Experiment Verdict")
 
     st.info(
         "Full experiment population: 42,000 assigned "
@@ -808,6 +865,7 @@ elif page == "Experiment Analysis":
 
         chart(fig)
 
+    insight("Experiment decision", f"Demand lift: {audit['night_demand_lift_pct']:.2f}%. Estimated incremental night variable contribution: {money_compact(audit['estimated_incremental_variable_night_cm'])}. Demand growth alone does not establish profitability.")
     st.subheader("Treatment Effect and 95% Confidence Intervals")
 
     selected_metrics = st.multiselect(
@@ -856,7 +914,7 @@ elif page == "Experiment Analysis":
 
     st.subheader("Statistical Test Results")
 
-    st.dataframe(
+    table(
         tests,
         width="stretch",
         hide_index=True
@@ -897,13 +955,16 @@ elif page == "Business Decisions":
     )
 
     c.metric(
-        "Incremental Total CM",
+        "Incremental Total CM (excl. shared night fixed costs)",
         money_lakh(
             audit["estimated_incremental_total_cm"]
         )
     )
 
     st.subheader("Recommended Actions")
+    l,r=st.columns(2)
+    with l: insight("Priority 01 · Protect margin", "Test targeted offers and minimum basket requirements rather than blanket free delivery.")
+    with r: insight("Priority 02 · Review operations", "Investigate Hyderabad and Gurugram store and rider economics before expanding.")
 
     st.markdown("""
     1. Replace blanket free delivery with targeted offers.
@@ -975,18 +1036,18 @@ elif page == "Customer Intelligence":
         chart(px.pie(segments, names="segment", values="customer_count", hole=.55, title="Customer Segments"))
     with right:
         chart(px.bar(segments, x="segment", y=["day_cm", "night_cm"], barmode="group", title="Contribution by Customer Segment", labels={"value":"Contribution (₹)", "variable":"Period"}))
-    st.dataframe(segments.round(2), hide_index=True, width="stretch")
+    table(segments.round(2), hide_index=True, width="stretch")
     st.subheader("Daytime Experiment Spillover")
     left, right = st.columns(2)
     with left:
         chart(px.bar(daytime, x="experiment_group", y="day_orders_per_customer", color="experiment_group", color_discrete_map=COLORS, title="Day Orders per Assigned Customer"))
     with right:
         chart(px.bar(daytime, x="experiment_group", y="day_cm_per_customer", color="experiment_group", color_discrete_map=COLORS, title="Day CM per Assigned Customer (₹)"))
-    st.dataframe(daytime_tests, hide_index=True, width="stretch")
+    table(daytime_tests, hide_index=True, width="stretch")
     st.caption("Exploratory tests; non-significance does not establish absence of an effect. Post-launch segments are descriptive, not causal targeting groups.")
     st.subheader("Daytime City Performance")
     chart(px.bar(city_day, x="city", y="total_cm", title="Daytime Contribution by City", labels={"total_cm":"Contribution (₹)"}))
-    st.dataframe(city_day.round(2), hide_index=True, width="stretch")
+    table(city_day.round(2), hide_index=True, width="stretch")
     st.download_button("Download Customer Segments", segments.to_csv(index=False), "customer_segments.csv", "text/csv")
 
 # --------------------------------------------------
@@ -1011,82 +1072,125 @@ elif page == "Demand Forecasting":
     c.metric("Estimated Contribution", money_lakh(forecast["estimated_total_contribution"]))
     d.metric("Daily Night Break-even", f'{forecast["daily_break_even_orders"]:,}')
     fig = go.Figure()
-    fig.add_scatter(x=historical["date"], y=historical["orders"], name="Historical", line=dict(color="#38BDF8"))
+    fig.add_scatter(x=historical["date"], y=historical["orders"], name="Historical", line=dict(color="#60DCC5"))
     fig.add_scatter(x=future["date"], y=future["forecast_orders"], name="Forecast", line=dict(color="#A78BFA", dash="dash"))
     fig.add_hline(y=forecast["daily_break_even_orders"], line_dash="dot", annotation_text="Break-even target")
     fig.update_layout(title="Historical and Forecast Night Demand", yaxis_title="Orders per night")
     chart(fig)
+    average = forecast["forecast_total_orders"]/forecast["forecast_days"]
+    insight("Forecast gap", f"Estimated {average:.0f} orders/night versus {forecast['daily_break_even_orders']} needed at unchanged costs. These are historical-cutoff projections, not observed outcomes.")
+    weekly_plot = weekly.assign(week_label=weekly.forecast_week.map(lambda x:f"Week {x}"))
     left, right = st.columns(2)
     with left:
-        chart(px.bar(weekly, x="forecast_week", y="forecast_orders", title="Weekly Forecast Orders"))
+        fig = px.bar(weekly_plot, x="week_label", y="forecast_orders", title="Weekly Forecast Orders", labels={"week_label":"Week"}, text="forecast_orders")
+        fig.update_traces(marker_color="#A78BFA",textposition="outside")
+        chart(fig)
     with right:
-        chart(px.bar(weekly, x="forecast_week", y="estimated_contribution", title="Estimated Weekly Contribution (₹)"))
-    st.dataframe(weekly, hide_index=True, width="stretch")
+        fig = px.bar(weekly_plot, x="week_label", y="estimated_contribution", title="Estimated Weekly Contribution (₹)", labels={"week_label":"Week"}, text=weekly_plot.estimated_contribution.map(money_compact))
+        fig.update_traces(marker_color=["#F87191" if v<0 else "#60DCC5" for v in weekly_plot.estimated_contribution],textposition="outside")
+        chart(fig)
+    table(weekly, hide_index=True, width="stretch")
     st.subheader("Model Validation")
-    st.dataframe(evaluation, hide_index=True, width="stretch")
+    table(evaluation, hide_index=True, width="stretch")
     st.caption("42 training days, 14 recursive validation days; selected by lowest validation MAE. No calibrated prediction intervals or independent test period.")
-    st.subheader("Break-even Scenario")
+    st.subheader("Midnight Strategy Lab")
     fixed_cost = st.number_input("Daily night fixed cost (₹)", min_value=0.0, value=float(forecast["daily_fixed_cost"]))
     variable_cm = st.number_input("Variable CM per night order (₹)", min_value=0.01, value=float(forecast["variable_cm_per_order"]))
-    import math
+    scenario_orders = st.number_input("Night orders per day (scenario)", min_value=0, value=round(forecast["forecast_total_orders"]/forecast["forecast_days"]))
     target = math.ceil(fixed_cost / variable_cm)
-    projected = forecast["forecast_total_orders"] * variable_cm - forecast["forecast_days"] * fixed_cost
+    projected = forecast["forecast_days"] * (scenario_orders * variable_cm - fixed_cost)
     a, b = st.columns(2)
     a.metric("Scenario Break-even Orders / Night", f"{target:,}")
     b.metric("Scenario 28-day Contribution", money_lakh(projected))
-    st.caption("Sensitivity scenario only; demand is held constant and costs are assumed unchanged within each scenario.")
+    st.caption("Sensitivity scenario only; selected daily demand and costs are held constant across 28 days. Not a causal forecast.")
     st.download_button("Download Daily Forecast", future.to_csv(index=False), "night_demand_forecast.csv", "text/csv")
 
 # --------------------------------------------------
 # BONUS 3: ASK YOUR DATA AI
 # --------------------------------------------------
 
-elif page == "Ask Your Data AI":
-    st.title("Ask Your Data AI")
-    st.info("Answers use project reports, not live raw-data queries. Sidebar filters do not apply. Verify financial and statistical interpretations against the cited reports.")
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
-    try:
-        from src.ai_chatbot import ask_data
-    except ImportError:
-        st.error("Chatbot dependencies are missing. Install requirements.txt and check src/ai_chatbot.py.")
-        st.stop()
-    st.caption("Groq-powered report retrieval. Questions and selected report excerpts are sent to Groq for generative answers. Do not enter private information or credentials.")
-    if "mm_chat_history" not in st.session_state:
-        st.session_state.mm_chat_history = []
-    if st.button("Clear conversation"):
-        st.session_state.mm_chat_history = []
-        st.rerun()
-    for message in st.session_state.mm_chat_history:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-    examples = ["How many delivered orders are in the dataset?", "Which city has the worst night CM per order?", "Did free delivery improve profitability?", "How many night orders per day are needed to break even?"]
-    example = st.selectbox("Example questions", ["Choose a question"] + examples)
-    clicked = st.button("Ask selected question", disabled=example == "Choose a question")
-    typed = st.chat_input("Ask a standalone business question", max_chars=2000)
-    question = typed or (example if clicked else None)
-    if question:
-        st.session_state.mm_chat_history.append({"role":"user", "content":question})
-        with st.chat_message("user"):
-            st.markdown(question)
-        with st.chat_message("assistant"):
-            with st.spinner("Retrieving analytical evidence..."):
-                try:
-                    answer = ask_data(question)
-                except Exception as exc:
-                    status = getattr(exc, "status_code", None)
-                    if status in (413, 429):
-                        answer = "Groq token or rate limit reached. Wait before retrying."
-                    else:
-                        answer = "Unable to answer. Check the local API configuration, reports and connectivity."
-                st.markdown(answer)
-        st.session_state.mm_chat_history.append({"role":"assistant", "content":answer})
-    st.caption("Conversation history is displayed locally; each question is answered independently. AI outputs may contain errors.")
-
 
 st.divider()
 
 st.caption(
-    "MIDNIGHT METRICS | India AI Open 2026 | "
+    "Midnight Metrics | India AI Open 2026 | "
     "Developed by Janani G"
 )
+
+# Floating Copilot: available on every analytical page.
+def render_copilot():
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    if "mm_chat_history" not in st.session_state:
+        st.session_state.mm_chat_history = []
+    scoped = page in ["Executive Overview", "Unit Economics", "City Intelligence", "Demand & Operations"]
+    context = {"page": page, "scope": "Selected cities and dates" if scoped else "Full report scope; sidebar filters do not apply"}
+    if scoped:
+        context.update({"cities": list(cities), "start": str(start.date()), "end": str(end.date()), "delivered_orders": len(filtered), "night_orders": len(night), "net_gmv_inr": float(filtered.net_gmv.sum()), "night_cm_inr": float(night_cm), "day_cm_inr": float(day_cm), "night_cm_per_order_inr": float(night_cm_order), "day_cm_per_order_inr": float(day_cm_order), "period_details": []})
+        for label, frame in [("Day", day), ("Night", night)]:
+            gmv = frame.gmv.sum()
+            context["period_details"].append({"period":label,"orders":len(frame),"aov_inr":float(frame.gmv.mean()),"on_time_pct":float(frame.on_time.mean()*100),"refunded_gmv_pct":float(frame.refund_amount.sum()/gmv*100) if gmv else None,"net_revenue_inr":float(frame.net_revenue.sum()),"rider_cost_inr":float(frame.rider_cost_per_order.sum()),"packaging_inr":float(frame.packaging_cost.sum()),"store_cost_inr":float(frame.night_store_cost.sum()+(unallocated if label=="Night" else 0))})
+        context["city_profitability"] = profitability(["city","period"]).to_dict("records")
+        context["hourly_orders_ist"] = filtered.groupby("hour").size().reindex(range(24),fill_value=0).tolist()
+        context["daily_night_fixed_cost_inr"] = float(fixed.fixed_cost.sum()/((end-start).days+1))
+        context["night_variable_cm_per_order_inr"] = float(night.cm_before_fixed.mean())
+    elif page == "Demand Forecasting" and "projected" in globals():
+        context["forecast_summary"] = forecast
+        context["strategy_lab_scenario"] = {"daily_fixed_cost_inr":fixed_cost,"variable_cm_per_order_inr":variable_cm,"orders_per_day":scenario_orders,"break_even_orders":target,"estimated_28_day_cm_inr":projected}
+    examples = {"Executive Overview":"Why are night orders losing money?", "Unit Economics":"Which cost is largest in the night waterfall?", "City Intelligence":"Which selected city has the worst night CM per order?", "Demand & Operations":"Which hour has the most orders?", "Experiment Analysis":"Did free delivery improve profitability?", "Business Decisions":"What should management prioritize?", "Customer Intelligence":"Which customer segment contributes most?", "Demand Forecasting":"How far is forecast demand from break-even?"}
+    logo_svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><path d="M25 3 A21 21 0 1 0 45 31 A18 18 0 0 1 25 3Z" fill="#A78BFA"/><path d="M22 30V23 M30 30V17 M38 30V10" stroke="#60DCC5" stroke-width="4" stroke-linecap="round"/></svg>'
+    logo_avatar = "data:image/svg+xml;base64," + base64.b64encode(logo_svg.encode()).decode()
+    with st.container(key="mm_floating_copilot"):
+        with st.popover("Midnight Copilot", help="Open Midnight Copilot"):
+            with st.container(key="mm_chat_panel"):
+                st.markdown("### Midnight Copilot")
+                st.caption(f"Current page: {page} · {context['scope']}")
+                if scoped: st.caption(f"{', '.join(cities)} · {start.date()} to {end.date()}")
+                st.caption("Questions and aggregate evidence are sent to Groq. Do not enter private information. Answers may contain errors.")
+                def queue_question(text=None):
+                    question = (text if text is not None else st.session_state.get("mm_question_text", "")).strip()
+                    if question and not st.session_state.get("mm_pending_question"):
+                        st.session_state.mm_chat_history.append({"role": "user", "content": question})
+                        st.session_state.mm_pending_question = question
+                        st.session_state.mm_question_text = ""
+
+                def clear_chat():
+                    st.session_state.mm_chat_history = []
+                    st.session_state.mm_pending_question = None
+                    st.session_state.mm_question_text = ""
+
+                st.button("Clear conversation", key="mm_clear", on_click=clear_chat)
+                history = st.session_state.mm_chat_history
+                with st.container(height=300):
+                    if not history:
+                        with st.chat_message("assistant", avatar=logo_avatar):
+                            st.markdown("Hi! I'm Midnight Copilot. Ask me about this page or your business data.")
+                    for message in history:
+                        with st.chat_message(message["role"], avatar=logo_avatar if message["role"] == "assistant" else ":material/person:"):
+                            st.markdown(message["content"])
+                    question = st.session_state.get("mm_pending_question")
+                    if question:
+                        with st.chat_message("assistant", avatar=logo_avatar):
+                            with st.spinner("Analyzing…"):
+                                try:
+                                    from src.ai_chatbot import ask_data
+                                    answer = ask_data(question, dashboard_context=context)
+                                    if not answer or not str(answer).strip():
+                                        answer = "No response received. Please try again."
+                                except Exception as exc:
+                                    status = getattr(exc, "status_code", None)
+                                    print(f"Midnight Copilot error: {type(exc).__name__}, status={status}", flush=True)
+                                    answer = "Groq token or rate limit reached. Please retry later." if status in (413, 429) else "Unable to answer. Check API configuration, reports and connectivity."
+                            st.markdown(answer)
+                        history.append({"role": "assistant", "content": answer})
+                        st.session_state.mm_pending_question = None
+                if not history:
+                    st.button(examples[page], key="mm_suggest_"+page, on_click=queue_question, args=(examples[page],), width="stretch")
+                    extra = "How many night orders were delivered?" if scoped else ("What are the forecast assumptions?" if page == "Demand Forecasting" else "What is the key business implication?")
+                    st.button(extra, key="mm_suggest_extra_"+page, on_click=queue_question, args=(extra,), width="stretch")
+                with st.form("mm_question_form", clear_on_submit=False, border=False):
+                    st.text_input("Ask about your data", key="mm_question_text", placeholder="Ask about your data…", label_visibility="collapsed", max_chars=2000)
+                    st.form_submit_button("Send", width="stretch", on_click=queue_question)
+                st.caption("Click outside or the logo to close. Each question is answered independently.")
+
+render_copilot()
