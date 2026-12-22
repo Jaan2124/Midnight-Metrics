@@ -271,6 +271,10 @@ def test_sql_file_matches_published_queries(answers):
         for number, row in answers.iterrows()
     )
 
+    # Normalize platform-specific line endings.
+    actual = actual.replace("\r\n", "\n").replace("\r", "\n")
+    expected = expected.replace("\r\n", "\n").replace("\r", "\n")
+
     assert actual.strip() == expected.strip()
 
 

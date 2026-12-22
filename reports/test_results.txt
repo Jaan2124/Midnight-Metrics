@@ -215,4 +215,4 @@ tests/test_unit_economics.py::test_night_cm_per_order PASSED             [ 99%]
 tests/test_unit_economics.py::test_network_contribution PASSED           [ 99%]
 tests/test_unit_economics.py::test_no_missing_financial_values PASSED    [100%]
 
-============================= 209 passed in 7.96s =============================
+============================ 209 passed in 13.34s =============================
