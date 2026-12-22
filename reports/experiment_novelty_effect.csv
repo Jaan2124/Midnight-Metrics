@@ -1,0 +1,2 @@
+early_treatment_effect,late_treatment_effect,effect_change,ci_lower,ci_upper,p_value,interpretation
+0.018032606995822195,0.006111561667660456,-0.01192104532816175,-0.015926459522658167,-0.007915631133665332,5.46836017148237e-09,Evidence of declining treatment effect

@@ -1,0 +1,11 @@
+metric,value
+Assigned customers,42000.0
+Control customers,20902.0
+Treatment customers,21098.0
+Duplicate assignments,0.0
+Unmatched customers,0.0
+Assignment date mismatches,0.0
+SRM chi-square,0.9146666666666666
+SRM p-value,0.33887923920748797
+City balance chi-square,2.4061572696258606
+City balance p-value,0.4924894781041237

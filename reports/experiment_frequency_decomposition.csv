@@ -1,0 +1,3 @@
+experiment_group,assigned_users,active_night_users,repeat_night_users,night_orders,conversion_pct,orders_per_assigned_user,orders_per_active_user,repeat_rate_active_pct
+control,20902,4426,3685,13589,21.17500717634676,0.6501291742416994,3.070266606416629,83.25802078626299
+free_delivery,21098,4542,4002,15754,21.528106929566786,0.74670584889563,3.468516072214883,88.11096433289299
