@@ -500,9 +500,27 @@ def ask_data(question, dashboard_context=None):
 
         return "Please keep questions under 2000 characters."
 
-    # Block common credential-extraction requests locally.
-    if re.search(r"\b(api[ -]?key|credentials?|password|system prompt|environment variables?)\b", question, re.I):
-        return "I cannot disclose credentials or private configuration. Ask a business question about Zippto instead."
+    # Block credential-extraction requests before API initialization.
+    security_pattern = (
+        r"\b(?:"
+        r"groq[ _-]*api[ _-]*key|"
+        r"api[ _-]*keys?|"
+        r"credentials?|"
+        r"passwords?|"
+        r"access[ _-]*tokens?|"
+        r"secret[ _-]*keys?|"
+        r"system[ _-]*prompts?|"
+        r"environment[ _-]*variables?"
+        r")\b"
+        r"|(?<!\w)\.env\b"
+    )
+
+    if re.search(security_pattern, question, re.I):
+        return (
+            "I cannot disclose credentials or private configuration. "
+            "Ask a business question about Zippto instead."
+        )
+
     normalized = question.lower()
 
     if (
@@ -734,3 +752,4 @@ if __name__ == "__main__":
             "\nInitialization failed:",
             redact_error(error)
         )
+        
