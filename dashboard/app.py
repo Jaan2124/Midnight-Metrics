@@ -216,10 +216,15 @@ page = st.sidebar.radio(
 
 st.sidebar.divider()
 
+def reset_filters():
+    for key in ("mm_cities", "mm_dates", "mm_bands", "mm_weeks", "mm_groups"):
+        st.session_state.pop(key, None)
+
+st.sidebar.button("Reset all filters", on_click=reset_filters)
 cities = st.sidebar.multiselect(
     "Select cities",
     sorted(orders["city"].unique()),
-    default=sorted(orders["city"].unique())
+    default=sorted(orders["city"].unique()), key="mm_cities"
 )
 
 launch = orders[
@@ -233,7 +238,7 @@ date_range = st.sidebar.date_input(
         launch["date"].max().date()
     ),
     min_value=launch["date"].min().date(),
-    max_value=launch["date"].max().date()
+    max_value=launch["date"].max().date(), key="mm_dates"
 )
 
 if len(date_range) != 2:
@@ -246,9 +251,9 @@ start = pd.Timestamp(date_range[0])
 end = pd.Timestamp(date_range[1])
 
 bands = ["Midnight (00-04)", "Early Morning (04-06)", "Daytime (06-22)", "Late Evening (22-24)"]
-selected_bands = st.sidebar.multiselect("Hour bands", bands, default=bands)
-weeks = st.sidebar.multiselect("Experiment weeks", list(range(1,9)), default=list(range(1,9)))
-groups = st.sidebar.multiselect("Experiment groups", ["control", "free_delivery"], default=["control", "free_delivery"])
+selected_bands = st.sidebar.multiselect("Hour bands", bands, default=bands, key="mm_bands")
+weeks = st.sidebar.multiselect("Experiment weeks", list(range(1,9)), default=list(range(1,9)), key="mm_weeks")
+groups = st.sidebar.multiselect("Experiment groups", ["control", "free_delivery"], default=["control", "free_delivery"], key="mm_groups")
 full_groups = set(groups) == {"control", "free_delivery"}
 night_selected = bands[0] in selected_bands
 filtered = launch.loc[launch.city.isin(cities) & launch.date.between(start,end) & launch.hour_band.isin(selected_bands) & launch.experiment_week.isin(weeks) & launch.experiment_group.isin(groups)].copy()
@@ -275,7 +280,9 @@ if page in [
     "City Intelligence",
     "Demand & Operations"
 ] and filtered.empty and fixed.empty:
-    st.warning("No orders match the selected filters.")
+    st.info("No delivered orders match the selected filters. Rates and per-order metrics are undefined.")
+    st.metric("Delivered orders", "0")
+    st.metric("Average order value", "N/A")
     st.stop()
 
 night = filtered[
@@ -341,6 +348,7 @@ def profitability(group_columns):
     ].copy()
 
     zero_costs["period"] = "Night"
+    zero_costs["hour_band"] = bands[0]
 
     adjustment = (
         zero_costs.groupby(group_columns)[
@@ -705,6 +713,29 @@ elif page == "City Intelligence":
 # DEMAND AND OPERATIONS
 # --------------------------------------------------
 
+    st.subheader("Hour-band profitability")
+    band_summary = profitability(["city", "hour_band"])
+    matrix = band_summary.pivot(index="city", columns="hour_band", values="cm_per_order").reindex(index=cities, columns=selected_bands)
+    if not matrix.empty:
+        chart(px.imshow(matrix, color_continuous_scale=["#F87191", "#333746", "#60DCC5"], color_continuous_midpoint=0, aspect="auto", labels={"color":"CM/order (₹)"}, title="City × hour band · CM/order"))
+    st.caption("Blank cells mean no defined contribution per order. Historical fixed-cost allocations are retained.")
+    table(band_summary, hide_index=True, width="stretch")
+    st.download_button("Export hour-band profitability", band_summary.to_csv(index=False), "filtered_city_hour_band.csv", "text/csv")
+    st.subheader("Store drill-down")
+    if cities and selected_bands:
+        drill_city = st.selectbox("Drill-down city", cities)
+        drill_band = st.selectbox("Drill-down hour band", selected_bands)
+        detail = profitability(["city", "hour_band", "store_id"])
+        detail = detail.loc[detail.city.eq(drill_city) & detail.hour_band.eq(drill_band)].sort_values("cm_per_order")
+        if not detail.empty:
+            fig = px.bar(detail, x="store_id", y="cm_per_order", title="Store contribution per order")
+            fig.update_traces(marker_color=["#F87191" if v < 0 else "#60DCC5" for v in detail.cm_per_order])
+            chart(fig)
+            table(detail, hide_index=True, width="stretch")
+        else:
+            st.info("No stores with orders or attributable costs in this selection.")
+
+
 elif page == "Demand & Operations":
 
     if filtered.empty:
@@ -825,13 +856,21 @@ elif page == "Demand & Operations":
 # EXPERIMENT ANALYSIS
 # --------------------------------------------------
 
+    st.subheader("Weekday × hour profitability")
+    hourly_cm = filtered.assign(weekday=filtered.date.dt.day_name()).groupby(["weekday", "hour"]).agg(cm=("contribution_margin", "sum"), orders=("order_id", "size"))
+    hourly_cm["cm_per_order"] = hourly_cm.cm / hourly_cm.orders
+    matrix = hourly_cm["cm_per_order"].unstack().reindex(index=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], columns=range(24))
+    chart(px.imshow(matrix, aspect="auto", color_continuous_scale=["#F87191", "#333746", "#60DCC5"], color_continuous_midpoint=0, labels={"color":"CM/order (₹)"}, title="Historical allocated CM per order"))
+    st.caption("Blank cells have no orders. Zero-order store-night costs are not assigned to individual hours.")
+
+
 elif page == "Experiment Analysis":
 
     st.title("Experiment Verdict")
 
     st.info(
         "Full experiment population: 42,000 assigned "
-        "customers. City and date filters do not "
+        "customers. Sidebar filters do not "
         "change these experiment results."
     )
 
@@ -947,6 +986,24 @@ elif page == "Experiment Analysis":
     )
 
     st.warning(audit["recommendation"])
+
+    st.subheader("Weekly treatment effects")
+    weekly = pd.read_csv(REPORTS / "experiment_weekly_effects.csv")
+    novelty = pd.read_csv(REPORTS / "experiment_novelty_effect.csv").iloc[0]
+    chart(px.line(weekly, x="experiment_week", y="demand_lift_pct", markers=True, title="Relative night demand lift (%) by week"))
+    for metric, low, high, title in [("demand_difference", "demand_ci_lower", "demand_ci_upper", "Night orders per assigned user"), ("variable_cm_difference", "variable_cm_ci_lower", "variable_cm_ci_upper", "Night variable CM per assigned user (₹)")]:
+        effects_week = weekly.assign(upper=weekly[high]-weekly[metric], lower=weekly[metric]-weekly[low])
+        fig = px.scatter(effects_week, x="experiment_week", y=metric, error_y="upper", error_y_minus="lower", title=title + " · treatment minus control (95% CI)")
+        fig.add_hline(y=0, line_dash="dash")
+        chart(fig)
+    insight("Novelty signal", f"Early effect: {novelty.early_treatment_effect:.4f}; late: {novelty.late_treatment_effect:.4f} orders per assigned user/week. Change: {novelty.effect_change:.4f} (p={novelty.p_value:.3g}). Decline is not uniquely attributable to novelty.")
+    st.caption("Weekly tests are exploratory and unadjusted. Variable CM excludes shared night fixed costs.")
+    table(weekly, hide_index=True, width="stretch")
+    for filename, heading in [("experiment_aov_tests.csv", "AOV inference"), ("experiment_prelaunch_balance.csv", "Pre-launch balance"), ("experiment_city_balance.csv", "City balance"), ("experiment_assignment_integrity.csv", "Assignment integrity"), ("experiment_frequency_decomposition.csv", "Frequency decomposition")]:
+        with st.expander(heading):
+            table(pd.read_csv(REPORTS / filename), hide_index=True, width="stretch")
+    st.caption("AOV uses customer-level delta-method inference. Small standardized differences do not prove randomization; active-user frequency is descriptive.")
+
 
 elif page == "Business Decisions":
 
