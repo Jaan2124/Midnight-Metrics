@@ -115,6 +115,10 @@ def load_data():
         orders["period"].str.title()
     )
 
+    assignments = pd.read_csv(ROOT / "data" / "raw" / "experiment_assignment.csv", usecols=["customer_id", "experiment_group"])
+    orders = orders.merge(assignments, on="customer_id", how="left", validate="many_to_one")
+    orders["hour_band"] = pd.cut(orders.hour, [0,4,6,22,24], right=False, labels=["Midnight (00-04)", "Early Morning (04-06)", "Daytime (06-22)", "Late Evening (22-24)"]).astype(str)
+    orders["experiment_week"] = (orders.date - pd.Timestamp("2026-09-28")).dt.days // 7 + 1
     return orders, stores, experiment, tests, answers, audit
 
 
@@ -241,15 +245,23 @@ if len(date_range) != 2:
 start = pd.Timestamp(date_range[0])
 end = pd.Timestamp(date_range[1])
 
-filtered = launch[
-    launch["city"].isin(cities)
-    & launch["date"].between(start, end)
-].copy()
-
-fixed = stores[
-    stores["city"].isin(cities)
-    & stores["date"].between(start, end)
-].copy()
+bands = ["Midnight (00-04)", "Early Morning (04-06)", "Daytime (06-22)", "Late Evening (22-24)"]
+selected_bands = st.sidebar.multiselect("Hour bands", bands, default=bands)
+weeks = st.sidebar.multiselect("Experiment weeks", list(range(1,9)), default=list(range(1,9)))
+groups = st.sidebar.multiselect("Experiment groups", ["control", "free_delivery"], default=["control", "free_delivery"])
+full_groups = set(groups) == {"control", "free_delivery"}
+night_selected = bands[0] in selected_bands
+filtered = launch.loc[launch.city.isin(cities) & launch.date.between(start,end) & launch.hour_band.isin(selected_bands) & launch.experiment_week.isin(weeks) & launch.experiment_group.isin(groups)].copy()
+fixed = stores.loc[stores.city.isin(cities) & stores.date.between(start,end) & (((stores.date-pd.Timestamp("2026-09-28")).dt.days//7+1).isin(weeks))].copy()
+if not night_selected:
+    fixed = fixed.iloc[0:0].copy()
+if not full_groups:
+    # Keep historical per-order allocations, never charge shared zero-order costs to an arm.
+    fixed = fixed.iloc[0:0].copy()
+if page in ["Executive Overview", "Unit Economics", "City Intelligence", "Demand & Operations"]:
+    st.caption("Selected scope: " + ", ".join(selected_bands) + " | Weeks: " + ", ".join(map(str,weeks)) + " | Groups: " + ", ".join(groups))
+    if not full_groups:
+        st.info("Group CM retains historical per-order fixed-cost allocations; shared unallocated costs and network break-even are excluded. This is descriptive, not causal.")
 
 st.sidebar.divider()
 st.sidebar.caption("Night: 00:00–04:00 IST")
@@ -407,6 +419,14 @@ if page == "Executive Overview":
     c.metric("Day CM / Order", money(day_cm_order))
     d.metric("Night CM / Order", money(night_cm_order))
 
+    k1,k2,k3,k4 = st.columns(4)
+    customer_counts = filtered.groupby("customer_id").size()
+    k1.metric("Gross GMV", money_compact(filtered.gmv.sum()))
+    k2.metric("Average Order Value", money(filtered.gmv.mean()))
+    k3.metric("Repeat customer rate", f"{(customer_counts >= 2).mean()*100:.2f}%" if len(customer_counts) else "N/A")
+    k4.metric("On-time delivery", f"{filtered.on_time.mean()*100:.2f}%" if len(filtered) else "N/A")
+    st.caption("Repeat rate: customers with at least two delivered orders in the selected scope, divided by active customers in that scope.")
+    st.metric("Overall CM / order", money(total_cm / len(filtered)) if len(filtered) else "N/A")
     if night_cm < 0:
         st.warning(
             "Night operations are loss-making "
@@ -453,11 +473,11 @@ if page == "Executive Overview":
         fig.update_traces(marker_color=["#F87191" if v<0 else "#60DCC5" for v in city.cm_per_order])
         chart(fig)
     with right:
-        days=(end-start).days+1
+        days=max(1, sum(((d-pd.Timestamp("2026-09-28")).days//7+1) in weeks for d in pd.date_range(start,end)))
         variable=night["cm_before_fixed"].mean()
         daily_fixed=fixed["fixed_cost"].sum()/days
         actual=len(night)/days
-        if pd.notna(variable) and variable>0:
+        if full_groups and night_selected and pd.notna(variable) and variable>0:
             target=math.ceil(daily_fixed/variable)
             fig=go.Figure(go.Indicator(mode="number+gauge",value=actual,number={"valueformat":".0f"},gauge={"shape":"bullet","axis":{"range":[0,max(target,actual,1)*1.2]},"bar":{"color":"#A78BFA"},"threshold":{"value":target,"line":{"color":"#60DCC5","width":3}}},title={"text":"Night orders / day"}))
             fig.update_layout(title="Break-even distance",height=285)
@@ -568,7 +588,7 @@ elif page == "Unit Economics":
     chart(fig)
 
     insight("Cost structure", f"{selected_period} revenue: {money_compact(revenue)}. Rider: {money_compact(rider)}; packaging: {money_compact(packaging)}; store fixed cost: {money_compact(store_cost)}.")
-    st.subheader("Fixed Cost Reconciliation")
+    st.subheader("Fixed Cost Reconciliation" if full_groups else "Shared fixed-cost calendar excluded for group selection")
 
     a, b, c = st.columns(3)
 
@@ -1130,9 +1150,10 @@ def render_copilot():
         for label, frame in [("Day", day), ("Night", night)]:
             gmv = frame.gmv.sum()
             context["period_details"].append({"period":label,"orders":len(frame),"aov_inr":float(frame.gmv.mean()),"on_time_pct":float(frame.on_time.mean()*100),"refunded_gmv_pct":float(frame.refund_amount.sum()/gmv*100) if gmv else None,"net_revenue_inr":float(frame.net_revenue.sum()),"rider_cost_inr":float(frame.rider_cost_per_order.sum()),"packaging_inr":float(frame.packaging_cost.sum()),"store_cost_inr":float(frame.night_store_cost.sum()+(unallocated if label=="Night" else 0))})
+        context.update({"hour_bands": selected_bands, "weeks": weeks, "experiment_groups": groups, "fixed_cost_basis": "Historical order allocations; shared unallocated costs excluded for single group" if not full_groups else "Full selected store-night costs"})
         context["city_profitability"] = profitability(["city","period"]).to_dict("records")
         context["hourly_orders_ist"] = filtered.groupby("hour").size().reindex(range(24),fill_value=0).tolist()
-        context["daily_night_fixed_cost_inr"] = float(fixed.fixed_cost.sum()/((end-start).days+1))
+        context["daily_night_fixed_cost_inr"] = float(fixed.fixed_cost.sum()/max(1,sum(((d-pd.Timestamp("2026-09-28")).days//7+1) in weeks for d in pd.date_range(start,end)))) if full_groups and night_selected else None
         context["night_variable_cm_per_order_inr"] = float(night.cm_before_fixed.mean())
     elif page == "Demand Forecasting" and "projected" in globals():
         context["forecast_summary"] = forecast
@@ -1145,7 +1166,7 @@ def render_copilot():
             with st.container(key="mm_chat_panel"):
                 st.markdown("### Midnight Copilot")
                 st.caption(f"Current page: {page} · {context['scope']}")
-                if scoped: st.caption(f"{', '.join(cities)} · {start.date()} to {end.date()}")
+                if scoped: st.caption(f"{', '.join(cities)} · {start.date()} to {end.date()} · Weeks {weeks} · {groups} · {selected_bands}")
                 st.caption("Questions and aggregate evidence are sent to Groq. Do not enter private information. Answers may contain errors.")
                 def queue_question(text=None):
                     question = (text if text is not None else st.session_state.get("mm_question_text", "")).strip()
