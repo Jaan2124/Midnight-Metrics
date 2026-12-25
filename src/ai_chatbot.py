@@ -124,6 +124,9 @@ SOURCE_KEYWORDS = {
 }
 
 
+NEW_EVIDENCE = {'experiment_novelty_effect.csv': ['novelty', 'decline', 'fade', 'waning', 'early', 'late'], 'experiment_weekly_effects.csv': ['weekly', 'week', 'novelty', 'weekly lift'], 'experiment_aov_tests.csv': ['aov', 'average order value', 'basket'], 'experiment_prelaunch_balance.csv': ['baseline', 'prelaunch', 'balance', 'randomisation', 'randomization'], 'experiment_city_balance.csv': ['city balance', 'randomisation', 'randomization'], 'experiment_assignment_integrity.csv': ['assignment', 'srm', 'integrity', 'randomisation', 'randomization'], 'experiment_frequency_decomposition.csv': ['frequency', 'conversion', 'repeat', 'active user'], 'hour_band_profitability.csv': ['hour band', 'hour-band', 'midnight', 'early morning', 'late evening'], 'city_hour_band_profitability.csv': ['city hour', 'city hour band', 'hour-band', 'hour band'], 'hourly_profitability.csv': ['hourly', 'hour', 'hours']}
+SOURCE_KEYWORDS.update(NEW_EVIDENCE)
+
 # 2. Load individual reports
 
 def load_report(filename):
@@ -242,6 +245,11 @@ def retrieve_context(question, max_chars=MAX_CONTEXT_CHARS):
             "city_profitability.csv"
         ])
 
+    targeted = []
+    for filename, keywords in NEW_EVIDENCE.items():
+        if relevance_score(question, keywords):
+            targeted.append(filename)
+    priority = targeted + priority
     candidates = list(dict.fromkeys(
         priority + [
             filename
@@ -395,6 +403,7 @@ Rules:
 
 40. Variable CM already deducts rider and packaging costs. Only night-store fixed costs are deducted afterward. Never double-count packaging.
 41. Do not use report values to answer a selected-scope question when the selected aggregate is missing. Forecast and scenario values are distinct.
+42. Dashboard filters include cities, dates, hour bands, experiment weeks and groups. State all relevant restrictions. Historical allocated fixed costs are not incremental group costs. Never infer a filtered metric from full-network reports. Weekly experiment effects use all assigned customers; novelty is an early-versus-late contrast, not proof of a unique mechanism. AOV inference uses customer-level delta method; baseline balance is not proof of randomisation.
 Response style (mandatory):
 - Default to a direct answer in 1–2 sentences, usually 20–45 words excluding sources.
 - For a simple number or ranking, give only the requested result with units and relevant scope. Do not list every alternative unless asked.
@@ -554,6 +563,10 @@ def ask_data(question, dashboard_context=None):
     ctx = dashboard_context or {}
     scoped = ctx.get("scope") == "Selected cities and dates"
     scope_note = f"{', '.join(ctx.get('cities', []))}; {ctx.get('start', '')} to {ctx.get('end', '')}"
+    if scoped:
+        for key, label in [("hour_bands", "bands"), ("weeks", "weeks"), ("experiment_groups", "groups")]:
+            if key in ctx:
+                scope_note += f"; {label}: " + ", ".join(map(str, ctx[key]))
     source = "\n\nSource: Current dashboard aggregates."
     if scoped and not re.search(r"\b(why|how|compare|explain|recommend|all-time|dataset)\b", normalized.replace("how many", "")):
         if re.search(r"\b(worst|lowest|least|best|highest)\b", normalized) and "city" in normalized and "night" in normalized and ("margin" in normalized or "cm" in normalized or "profit" in normalized):

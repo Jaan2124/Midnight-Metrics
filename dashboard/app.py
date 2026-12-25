@@ -1208,6 +1208,8 @@ def render_copilot():
             gmv = frame.gmv.sum()
             context["period_details"].append({"period":label,"orders":len(frame),"aov_inr":float(frame.gmv.mean()),"on_time_pct":float(frame.on_time.mean()*100),"refunded_gmv_pct":float(frame.refund_amount.sum()/gmv*100) if gmv else None,"net_revenue_inr":float(frame.net_revenue.sum()),"rider_cost_inr":float(frame.rider_cost_per_order.sum()),"packaging_inr":float(frame.packaging_cost.sum()),"store_cost_inr":float(frame.night_store_cost.sum()+(unallocated if label=="Night" else 0))})
         context.update({"hour_bands": selected_bands, "weeks": weeks, "experiment_groups": groups, "fixed_cost_basis": "Historical order allocations; shared unallocated costs excluded for single group" if not full_groups else "Full selected store-night costs"})
+        counts = filtered.groupby("customer_id").size()
+        context.update({"gross_gmv_inr": float(filtered.gmv.sum()), "aov_inr": float(filtered.gmv.mean()), "repeat_customer_rate_pct": float(counts.ge(2).mean()*100), "on_time_pct": float(filtered.on_time.mean()*100), "overall_cm_per_order_inr": float(total_cm/len(filtered)) if len(filtered) else None})
         context["city_profitability"] = profitability(["city","period"]).to_dict("records")
         context["hourly_orders_ist"] = filtered.groupby("hour").size().reindex(range(24),fill_value=0).tolist()
         context["daily_night_fixed_cost_inr"] = float(fixed.fixed_cost.sum()/max(1,sum(((d-pd.Timestamp("2026-09-28")).days//7+1) in weeks for d in pd.date_range(start,end)))) if full_groups and night_selected else None
