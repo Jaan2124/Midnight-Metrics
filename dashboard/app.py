@@ -5,6 +5,12 @@ import math
 import base64
 import sys
 import html
+import subprocess
+import tempfile
+import zipfile
+import shutil
+import urllib.request
+import traceback
 import pandas as pd
 import streamlit as st
 import plotly.express as px
@@ -24,6 +30,108 @@ st.set_page_config(
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "processed"
 REPORTS = ROOT / "reports"
+
+
+# Cloud deployment: derive the same data from the official competition archive.
+RAW = ROOT / "data" / "raw"
+DATASET_URL = (
+    "https://d2ufls9ug2ki79.cloudfront.net/uploaded/"
+    "1797833337810-zippto_night_owl_v1.1.zip"
+)
+REQUIRED_RAW = (
+    "orders.csv",
+    "customers.csv",
+    "stores.csv",
+    "riders.csv",
+    "experiment_assignment.csv",
+    "cost_sheet.json",
+    "cost_rider_by_hour.csv",
+)
+REQUIRED_PROCESSED = (
+    "order_economics.parquet",
+    "store_night_economics.parquet",
+)
+MAX_DOWNLOAD_BYTES = 128 * 1024 * 1024
+MAX_EXTRACT_BYTES = 512 * 1024 * 1024
+
+
+def _data_file_ready(path):
+    return path.is_file() and path.stat().st_size > 0
+
+
+def ensure_dashboard_data():
+    """Prepare the same local files on a fresh deployment; never publish raw data."""
+    processed = [DATA / name for name in REQUIRED_PROCESSED]
+    assignment = RAW / "experiment_assignment.csv"
+
+    # Local runs with data already prepared need neither network nor subprocesses.
+    if all(_data_file_ready(p) for p in [*processed, assignment]):
+        return
+
+    RAW.mkdir(parents=True, exist_ok=True)
+    DATA.mkdir(parents=True, exist_ok=True)
+
+    if not all(_data_file_ready(RAW / name) for name in REQUIRED_RAW):
+        # Stage the archive and all required members before installing them.
+        # Copy only known basenames; do not extract arbitrary ZIP paths.
+        with tempfile.TemporaryDirectory(prefix="midnight-data-", dir=RAW) as temp:
+            staging = Path(temp)
+            archive_path = staging / "dataset.zip"
+            request = urllib.request.Request(
+                DATASET_URL, headers={"User-Agent": "Midnight-Metrics/1.0"}
+            )
+            downloaded = 0
+            with urllib.request.urlopen(request, timeout=120) as response:
+                with archive_path.open("wb") as output:
+                    while chunk := response.read(1024 * 1024):
+                        downloaded += len(chunk)
+                        if downloaded > MAX_DOWNLOAD_BYTES:
+                            raise RuntimeError("Official dataset archive exceeds the download limit.")
+                        output.write(chunk)
+
+            with zipfile.ZipFile(archive_path) as archive:
+                selected = {}
+                for filename in REQUIRED_RAW:
+                    members = [
+                        member for member in archive.infolist()
+                        if not member.is_dir()
+                        and member.filename.replace("\\", "/").rsplit("/", 1)[-1] == filename
+                    ]
+                    if len(members) != 1 or members[0].file_size <= 0:
+                        raise RuntimeError(f"Unexpected official dataset member: {filename}")
+                    selected[filename] = members[0]
+                if sum(member.file_size for member in selected.values()) > MAX_EXTRACT_BYTES:
+                    raise RuntimeError("Official dataset exceeds the extraction limit.")
+
+                for filename, member in selected.items():
+                    with archive.open(member) as source, (staging / filename).open("wb") as output:
+                        shutil.copyfileobj(source, output)
+
+            # Leave any existing nonempty local input files untouched.
+            for filename in REQUIRED_RAW:
+                target = RAW / filename
+                if not _data_file_ready(target):
+                    (staging / filename).replace(target)
+
+    # Execute the committed, tested transformations in dependency order.
+    # Do not run the entire analytical pipeline or require the Groq API here.
+    missing_before = [path for path in processed if not _data_file_ready(path)]
+    try:
+        for script in ("data_cleaning.py", "unit_economics.py"):
+            subprocess.run(
+                [sys.executable, str(ROOT / "src" / script)],
+                cwd=ROOT,
+                check=True,
+                timeout=300,
+            )
+        if not all(_data_file_ready(path) for path in processed):
+            raise RuntimeError("The analytical pipeline did not produce the required dashboard files.")
+    except Exception:
+        # Avoid using partially created new outputs if preparation failed.
+        for path in missing_before:
+            path.unlink(missing_ok=True)
+        raise
+
 
 COLORS = {
     "Day": "#60DCC5",
@@ -77,6 +185,8 @@ h1,h2,h3 {font-family:'Plus Jakarta Sans',Inter,sans-serif!important;letter-spac
 
 @st.cache_data
 def load_data():
+    ensure_dashboard_data()
+
     orders = pd.read_parquet(
         DATA / "order_economics.parquet"
     )
@@ -125,8 +235,10 @@ def load_data():
 try:
     orders, stores, experiment, tests, answers, audit = load_data()
 
-except FileNotFoundError as e:
-    st.error(f"Required data file missing: {e}")
+except Exception:
+    # Keep the full diagnostic in deployment logs, not in the public interface.
+    traceback.print_exc()
+    st.error("Dashboard data could not be prepared or loaded. Please retry or check the deployment logs.")
     st.stop()
 
 
