@@ -329,14 +329,19 @@ page = st.sidebar.radio(
 st.sidebar.divider()
 
 def reset_filters():
-    for key in ("mm_cities", "mm_dates", "mm_bands", "mm_weeks", "mm_groups"):
-        st.session_state.pop(key, None)
+    # A new generation creates fresh widgets with their original defaults.
+    # Clearing a widget state alone can leave its old browser value intact.
+    st.session_state.mm_filter_generation += 1
+
+if "mm_filter_generation" not in st.session_state:
+    st.session_state.mm_filter_generation = 0
 
 st.sidebar.button("Reset all filters", on_click=reset_filters)
+filter_generation = st.session_state.mm_filter_generation
 cities = st.sidebar.multiselect(
     "Select cities",
     sorted(orders["city"].unique()),
-    default=sorted(orders["city"].unique()), key="mm_cities"
+    default=sorted(orders["city"].unique()), key=f"mm_cities_{filter_generation}"
 )
 
 launch = orders[
@@ -350,7 +355,7 @@ date_range = st.sidebar.date_input(
         launch["date"].max().date()
     ),
     min_value=launch["date"].min().date(),
-    max_value=launch["date"].max().date(), key="mm_dates"
+    max_value=launch["date"].max().date(), key=f"mm_dates_{filter_generation}"
 )
 
 if len(date_range) != 2:
@@ -363,9 +368,9 @@ start = pd.Timestamp(date_range[0])
 end = pd.Timestamp(date_range[1])
 
 bands = ["Midnight (00-04)", "Early Morning (04-06)", "Daytime (06-22)", "Late Evening (22-24)"]
-selected_bands = st.sidebar.multiselect("Hour bands", bands, default=bands, key="mm_bands")
-weeks = st.sidebar.multiselect("Experiment weeks", list(range(1,9)), default=list(range(1,9)), key="mm_weeks")
-groups = st.sidebar.multiselect("Experiment groups", ["control", "free_delivery"], default=["control", "free_delivery"], key="mm_groups")
+selected_bands = st.sidebar.multiselect("Hour bands", bands, default=bands, key=f"mm_bands_{filter_generation}")
+weeks = st.sidebar.multiselect("Experiment weeks", list(range(1,9)), default=list(range(1,9)), key=f"mm_weeks_{filter_generation}")
+groups = st.sidebar.multiselect("Experiment groups", ["control", "free_delivery"], default=["control", "free_delivery"], key=f"mm_groups_{filter_generation}")
 full_groups = set(groups) == {"control", "free_delivery"}
 night_selected = bands[0] in selected_bands
 filtered = launch.loc[launch.city.isin(cities) & launch.date.between(start,end) & launch.hour_band.isin(selected_bands) & launch.experiment_week.isin(weeks) & launch.experiment_group.isin(groups)].copy()
@@ -376,7 +381,7 @@ if not full_groups:
     # Keep historical per-order allocations, never charge shared zero-order costs to an arm.
     fixed = fixed.iloc[0:0].copy()
 if page in ["Executive Overview", "Unit Economics", "City Intelligence", "Demand & Operations"]:
-    st.caption("Selected scope: " + ", ".join(selected_bands) + " | Weeks: " + ", ".join(map(str,weeks)) + " | Groups: " + ", ".join(groups))
+    st.caption("Selected scope: " + (", ".join(cities) or "No cities") + " | " + ", ".join(selected_bands) + " | Weeks: " + ", ".join(map(str,weeks)) + " | Groups: " + ", ".join(groups))
     if not full_groups:
         st.info("Group CM retains historical per-order fixed-cost allocations; shared unallocated costs and network break-even are excluded. This is descriptive, not causal.")
 
@@ -1314,6 +1319,13 @@ def render_copilot():
         st.session_state.mm_chat_history = []
     scoped = page in ["Executive Overview", "Unit Economics", "City Intelligence", "Demand & Operations"]
     context = {"page": page, "scope": "Selected cities and dates" if scoped else "Full report scope; sidebar filters do not apply"}
+    context["accounting_definition"] = (
+        "Net GMV = gross GMV minus refunded GMV. Refunded GMV rate = refunded GMV / gross GMV. "
+        "Under the supplied cost sheet, net revenue = gross margin rate × (GMV − discounts) "
+        "+ delivery fees; refunds affect net GMV, not this contribution calculation directly. "
+        "Explain negative night CM using revenue, rider, packaging and allocated fixed-store costs. "
+        "Treat refund rates as a separate operational indicator, not a direct CM deduction."
+    )
     if scoped:
         context.update({"cities": list(cities), "start": str(start.date()), "end": str(end.date()), "delivered_orders": len(filtered), "night_orders": len(night), "net_gmv_inr": float(filtered.net_gmv.sum()), "night_cm_inr": float(night_cm), "day_cm_inr": float(day_cm), "night_cm_per_order_inr": float(night_cm_order), "day_cm_per_order_inr": float(day_cm_order), "period_details": []})
         for label, frame in [("Day", day), ("Night", night)]:
