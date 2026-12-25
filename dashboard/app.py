@@ -183,16 +183,31 @@ h1,h2,h3 {font-family:'Plus Jakarta Sans',Inter,sans-serif!important;letter-spac
 # LOAD DATA
 # --------------------------------------------------
 
-@st.cache_data
+# Share one read-only base dataset across sessions. Do not mutate cached frames
+# after this loader returns; user filters operate on separate selections.
+@st.cache_resource
 def load_data():
     ensure_dashboard_data()
 
+    # All interactive order metrics use post-launch delivered orders.
+    # Full 16-week Q1 remains in the independently generated answer table.
+    # Project only columns used by the dashboard; preserve monetary precision.
+    order_columns = [
+        "order_id", "customer_id", "store_id", "city", "date", "hour",
+        "period", "since_launch", "gmv", "net_gmv", "refund_amount",
+        "on_time", "net_revenue", "rider_cost_per_order", "packaging_cost",
+        "night_store_cost", "cm_before_fixed", "contribution_margin",
+    ]
     orders = pd.read_parquet(
-        DATA / "order_economics.parquet"
+        DATA / "order_economics.parquet",
+        columns=order_columns,
+        filters=[("since_launch", "==", True)],
     )
 
     stores = pd.read_parquet(
-        DATA / "store_night_economics.parquet"
+        DATA / "store_night_economics.parquet",
+        columns=["store_id", "city", "date", "fixed_cost",
+                 "zero_order_night", "unallocated_fixed_cost"],
     )
 
     experiment = pd.read_csv(
@@ -225,9 +240,29 @@ def load_data():
         orders["period"].str.title()
     )
 
-    assignments = pd.read_csv(ROOT / "data" / "raw" / "experiment_assignment.csv", usecols=["customer_id", "experiment_group"])
-    orders = orders.merge(assignments, on="customer_id", how="left", validate="many_to_one")
-    orders["hour_band"] = pd.cut(orders.hour, [0,4,6,22,24], right=False, labels=["Midnight (00-04)", "Early Morning (04-06)", "Daytime (06-22)", "Late Evening (22-24)"]).astype(str)
+    # Arrow-backed strings avoid one Python object per repeated identifier.
+    for col in ("order_id", "customer_id", "store_id", "city", "period"):
+        orders[col] = orders[col].astype("string[pyarrow]")
+    for col in ("store_id", "city"):
+        stores[col] = stores[col].astype("string[pyarrow]")
+
+    assignments = pd.read_csv(
+        ROOT / "data" / "raw" / "experiment_assignment.csv",
+        usecols=["customer_id", "experiment_group"],
+        dtype={"customer_id": "string[pyarrow]", "experiment_group": "string[pyarrow]"},
+    )
+    # Mapping is equivalent to the original validated many-to-one left join
+    # but avoids building a second wide order table.
+    if not assignments["customer_id"].is_unique:
+        raise ValueError("Duplicate experiment assignments")
+    orders["experiment_group"] = orders["customer_id"].map(
+        assignments.set_index("customer_id")["experiment_group"]
+    ).astype("string[pyarrow]")
+    orders["hour_band"] = pd.cut(
+        orders.hour, [0, 4, 6, 22, 24], right=False,
+        labels=["Midnight (00-04)", "Early Morning (04-06)",
+                "Daytime (06-22)", "Late Evening (22-24)"],
+    ).astype("string[pyarrow]")
     orders["experiment_week"] = (orders.date - pd.Timestamp("2026-09-28")).dt.days // 7 + 1
     return orders, stores, experiment, tests, answers, audit
 
@@ -344,9 +379,8 @@ cities = st.sidebar.multiselect(
     default=sorted(orders["city"].unique()), key=f"mm_cities_{filter_generation}"
 )
 
-launch = orders[
-    orders["since_launch"]
-].copy()
+# load_data already restricts the immutable base table to the launch period.
+launch = orders
 
 date_range = st.sidebar.date_input(
     "Analysis period",
