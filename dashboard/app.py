@@ -415,15 +415,12 @@ if not full_groups:
     # Keep historical per-order allocations, never charge shared zero-order costs to an arm.
     fixed = fixed.iloc[0:0].copy()
 if page in ["Executive Overview", "Unit Economics", "City Intelligence", "Demand & Operations"]:
-    st.caption("Selected scope: " + (", ".join(cities) or "No cities") + " | " + ", ".join(selected_bands) + " | Weeks: " + ", ".join(map(str,weeks)) + " | Groups: " + ", ".join(groups))
     if not full_groups:
         st.info("Group CM retains historical per-order fixed-cost allocations; shared unallocated costs and network break-even are excluded. This is descriptive, not causal.")
 
 st.sidebar.divider()
 st.sidebar.caption("Night: 00:00–04:00 IST")
 st.sidebar.caption("Day: 04:00–24:00 IST")
-st.sidebar.caption("Launch: 28 September 2026")
-st.sidebar.caption("India AI Open | Round 2")
 
 if page in [
     "Executive Overview",
@@ -548,17 +545,16 @@ if page == "Executive Overview":
         "Delivered orders since launch"
     )
 
-    daily_kpi = filtered.groupby("date").agg(orders=("order_id","size"), net_gmv=("net_gmv","sum")).reindex(pd.date_range(start,end),fill_value=0)
     a, b, c, d = st.columns(4)
 
     a.metric(
         "Delivered Orders",
-        f"{len(filtered):,}", chart_data=daily_kpi.orders.tolist(), chart_type="line"
+        f"{len(filtered):,}"
     )
 
     b.metric(
         "Net GMV",
-        money_compact(filtered["net_gmv"].sum()), chart_data=daily_kpi.net_gmv.tolist(), chart_type="line"
+        money_compact(filtered["net_gmv"].sum())
     )
 
     c.metric(
